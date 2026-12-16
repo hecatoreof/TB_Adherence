@@ -1,0 +1,9 @@
+dotenv~=0.9.9
+python-dotenv~=1.2.4
+SQLAlchemy~=2.1.10
+APScheduler~=3.11.3
+vkbottle~=4.8.2
+httpx~=0.29.0
+fastapi~=0.168.0
+uvicorn~=0.56.0
+psycopg[binary]>=3.2.3

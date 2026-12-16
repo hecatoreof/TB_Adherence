@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>{{ patient.full_name }} — Карта мониторинга</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 24px; background: #f5f7fa; color: #222; }
+        .card { background: #fff; padding: 18px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); margin-bottom: 18px; }
+        .badge { padding: 4px 10px; border-radius: 12px; font-weight: bold; font-size: 12px; }
+        .red { background: #fee2e2; color: #991b1b; }
+        .yellow { background: #fef3c7; color: #92400e; }
+        .green { background: #dcfce7; color: #166534; }
+        .none { background: #e5e7eb; color: #374151; }
+        .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+        .btn { padding: 7px 14px; background: #2563eb; color: #fff; border: none; border-radius: 5px; cursor: pointer; text-decoration: none; font-size: 14px; }
+        .btn-danger { background: #dc2626; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { padding: 8px; border: 1px solid #e5e7eb; text-align: left; font-size: 14px; vertical-align: top; }
+        th { background: #f9fafb; }
+    </style>
+</head>
+<body>
+    <p><a href="/">← Назад к списку пациентов</a></p>
+
+    <div class="card">
+        <h1>{{ patient.full_name }}</h1>
+        <p>
+            Код привязки VK: <b>{{ patient.bind_code }}</b> |
+            Дата учёта: {{ patient.registration_date.strftime('%d.%m.%Y') if patient.registration_date else '—' }} |
+            ВИЧ-статус: {{ 'Да' if patient.hiv_status else 'Нет' }} |
+            Связь в VK:
+            {% if not patient.vk_user_id %}
+                не привязан
+            {% elif not patient.vk_messages_allowed %}
+                <span class="badge red">Запретил сообщения</span>
+            {% else %}
+                <span class="badge green">Активна</span>
+            {% endif %}
+        </p>
+
+        {% if course %}
+        <p>
+            Режим: <b>{{ course.regimen.name }}</b> |
+            Фаза: <b>{{ 'Интенсивная' if course.current_phase == 'intensive' else 'Продолжения' }}</b>
+        </p>
+        <p>
+            Препараты:
+            {% for cd in course.course_drugs if cd.is_active %}
+                {{ cd.drug.name }}{% if not loop.last %}, {% endif %}
+            {% endfor %}
+        </p>
+        {% endif %}
+
+        <div class="actions">
+            {% if course %}
+            <form action="/patients/{{ patient.id }}/switch_phase" method="post">
+                <button class="btn" type="submit">Переключить фазу лечения</button>
+            </form>
+            {% endif %}
+
+            {% if patient.vk_user_id %}
+            <form action="/patients/{{ patient.id }}/trigger_vk_survey" method="post">
+                <button class="btn" type="submit">Отправить опрос в VK сейчас</button>
+            </form>
+            {% endif %}
+
+            <form action="/patients/{{ patient.id }}/reset_surveys" method="post"
+                  onsubmit="return confirm('Удалить все пройденные опросы этого пациента?');">
+                <label style="font-size: 13px; margin-right: 6px;">
+                    <input type="checkbox" name="unbind_vk" value="true"> отвязать VK
+                </label>
+                <button class="btn btn-danger" type="submit">Сбросить опросы</button>
+            </form>
+        </div>
+    </div>
+
+    {% for s in patient.sessions %}
+    <div class="card">
+        <h3>
+            <span class="badge {{ s.triage_level }}">{{ TRIAGE_LABELS.get(s.triage_level, s.triage_level) }}</span>
+            {% if s.stage_type == 'registration' %}
+                Этап 0: Постановка на учёт
+            {% else %}
+                Ежемесячный опрос — Месяц {{ s.month_number }}
+            {% endif %}
+            ({{ s.completed_at.strftime('%d.%m.%Y %H:%M') if s.completed_at else '' }})
+        </h3>
+
+        <p>
+            Приверженность: <b>{{ s.adherence_percent }}%</b>
+            (пропущено дней: {{ s.missed_days_last_month }}{% if s.miss_reason %}, причина: {{ s.miss_reason }}{% endif %}) |
+            Способ применения: <b>{{ 'Соблюдает' if s.correct_administration else 'Нарушает' }}</b> |
+            Самочувствие: <b>{{ s.general_wellbeing_score or '—' }}/5</b>
+        </p>
+
+        <p>
+            Общие симптомы ТБ:
+            {% if s.tb_symptoms %}
+                {% for code in s.tb_symptoms %}
+                    {% if code in TB_RED_FLAG_CODES %}
+                        <b style="color:#991b1b;">{{ TB_SYMPTOM_LABELS.get(code, code) }}</b>
+                    {% else %}
+                        {{ TB_SYMPTOM_LABELS.get(code, code) }}
+                    {% endif %}{% if not loop.last %}, {% endif %}
+                {% endfor %}
+            {% else %}
+                не отмечены
+            {% endif %}
+        </p>
+
+        {% if s.reported_side_effects %}
+        <h4>Анализ побочных эффектов (препарат и реальные действия)</h4>
+        <table>
+            <thead>
+                <tr>
+                    <th>Побочный эффект</th>
+                    <th>Тяжесть / Длит.</th>
+                    <th>Связь с приёмом</th>
+                    <th>Подозреваемые препараты</th>
+                    <th>Внешние факторы (ответы)</th>
+                    <th>Оценка связи</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for rse in s.reported_side_effects %}
+                <tr>
+                    <td>{{ rse.side_effect.name }}</td>
+                    <td>{{ rse.severity }}/3 ({{ rse.days_duration }} дн.)</td>
+                    <td>{{ 'Да' if rse.linked_to_intake_time else 'Нет' }}</td>
+                    <td>{{ rse.suspected_drugs|join(', ') if rse.suspected_drugs else 'нет в схеме' }}</td>
+                    <td>
+                        {% if rse.confounder_answers %}
+                            {% for key, val in rse.confounder_answers.items() %}
+                                <div>
+                                    {{ CONFOUNDER_LABELS.get(key, key) }}:
+                                    {% if val %}<b>Да</b>{% else %}Нет{% endif %}
+                                </div>
+                            {% endfor %}
+                        {% else %}
+                            —
+                        {% endif %}
+                    </td>
+                    <td>
+                        <b>{{ VERDICT_LABELS.get(rse.causality_verdict, rse.causality_verdict) }}</b>
+                        (балл: {{ rse.causality_score }})
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% endif %}
+
+        <form action="/sessions/{{ s.id }}/review" method="post" style="margin-top:12px;">
+            <input type="text" name="doctor_notes" value="{{ s.doctor_notes or '' }}"
+                   placeholder="Комментарий врача..." style="width:60%; padding:6px;">
+            <button class="btn" type="submit">
+                {{ 'Обновить заметку (Просмотрено)' if s.doctor_reviewed else 'Отметить как просмотрено' }}
+            </button>
+        </form>
+    </div>
+    {% else %}
+    <div class="card">
+        <p>Пациент ещё не проходил опросы.</p>
+    </div>
+    {% endfor %}
+</body>
+</html>

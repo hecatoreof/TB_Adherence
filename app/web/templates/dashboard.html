@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Мониторинг приверженности ТБ — Кабинет врача</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 24px; background: #f5f7fa; color: #222; }
+        h1, h2 { margin-top: 0; }
+        .card { background: #fff; padding: 18px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); margin-bottom: 20px; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: left; }
+        .badge { padding: 4px 10px; border-radius: 12px; font-weight: bold; font-size: 12px; }
+        .red { background: #fee2e2; color: #991b1b; }
+        .yellow { background: #fef3c7; color: #92400e; }
+        .green { background: #dcfce7; color: #166534; }
+        .none { background: #e5e7eb; color: #374151; }
+        .btn { padding: 7px 14px; background: #2563eb; color: #fff; border: none; border-radius: 5px; cursor: pointer; text-decoration: none; }
+        input, select { padding: 6px; margin-right: 8px; }
+    </style>
+</head>
+<body>
+    <h1>Кабинет лечащего врача — Мониторинг приверженности (ТБ)</h1>
+
+    <div class="card">
+        <h2>Поставить пациента на учёт</h2>
+        <form action="/patients/create" method="post">
+            <input type="text" name="full_name" placeholder="ФИО пациента" required>
+            <input type="date" name="birth_date" required>
+            <select name="regimen_code">
+                {% for r in regimens %}
+                <option value="{{ r.code }}">{{ r.name }}</option>
+                {% endfor %}
+            </select>
+            <label><input type="checkbox" name="hiv_status" value="true"> ВИЧ+</label>
+            <button class="btn" type="submit">Зарегистрировать</button>
+        </form>
+    </div>
+
+    <div class="card">
+        <h2>Очередь пациентов (сортировка по приоритету)</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Статус</th>
+                    <th>Пациент</th>
+                    <th>Код VK</th>
+                    <th>Режим / Фаза</th>
+                    <th>Приверженность</th>
+                    <th>Связь в VK</th>
+                    <th>Действие</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in rows %}
+                <tr>
+                    <td>
+                        <span class="badge {{ r.triage }}">{{ TRIAGE_LABELS.get(r.triage, r.triage) }}</span>
+                        {% if r.unreviewed %}<br><small><b>● Новый отчёт</b></small>{% endif %}
+                    </td>
+                    <td>{{ r.patient.full_name }}</td>
+                    <td><code>{{ r.patient.bind_code }}</code></td>
+                    <td>
+                        {% if r.course %}
+                            {{ r.course.regimen.name }}<br>
+                            <small>{{ 'Интенсивная' if r.course.current_phase == 'intensive' else 'Продолжения' }}</small>
+                        {% else %}—{% endif %}
+                    </td>
+                    <td>
+                        {% if r.last_session and r.last_session.adherence_percent is not none %}
+                            {{ r.last_session.adherence_percent }}% (мес. {{ r.last_session.month_number }})
+                        {% else %}Нет опросов{% endif %}
+                    </td>
+                    <td>
+                        {% if not r.patient.vk_user_id %}Не привязан
+                        {% elif not r.patient.vk_messages_allowed %}<span class="badge red">Запретил сообщения!</span>
+                        {% else %}Активна{% endif %}
+                    </td>
+                    <td><a class="btn" href="/patients/{{ r.patient.id }}">Карта</a></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</body>
+</html>
